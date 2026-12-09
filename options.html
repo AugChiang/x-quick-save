@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X Quick Save — Settings</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icons/icon48.png" width="40" height="40" alt="">
+      <div>
+        <h1>X Quick Save</h1>
+        <p class="sub">Long-press media on x.com, drag toward a folder, release to save.</p>
+      </div>
+    </header>
+
+    <section>
+      <h2>Root folder</h2>
+      <p class="hint">Created inside your Chrome Downloads directory.</p>
+      <label class="field">
+        <span>Downloads/</span>
+        <input id="root" type="text" maxlength="100" placeholder="X Saves" autocomplete="off">
+      </label>
+      <p class="error" id="root-error" role="alert"></p>
+    </section>
+
+    <section>
+      <div class="row-head">
+        <h2>Folders <span class="count" id="count"></span></h2>
+        <button type="button" id="add">+ Add folder</button>
+      </div>
+      <p class="hint">1–8 folders. They appear clockwise around the menu starting at the top; keys 1–8 pick them directly.</p>
+      <ol id="folders"></ol>
+      <p class="error" id="folders-error" role="alert"></p>
+    </section>
+
+    <div class="actions">
+      <button type="button" id="save" class="primary">Save</button>
+      <span id="status" role="status" aria-live="polite"></span>
+    </div>
+
+    <section>
+      <h2>Saved history</h2>
+      <p class="hint">Used to skip files you already saved. If you delete a file on disk, it can be saved again.</p>
+      <p><strong id="history-count">0</strong> files remembered.
+        <button type="button" id="clear-history">Clear saved history</button></p>
+    </section>
+  </main>
+
+  <template id="folder-tpl">
+    <li class="folder">
+      <div class="line">
+        <span class="idx"></span>
+        <input class="emoji" type="text" maxlength="8" placeholder="🙂" aria-label="Emoji (optional)">
+        <input class="name" type="text" maxlength="100" placeholder="Folder name" aria-label="Folder name">
+        <div class="swatches" role="radiogroup" aria-label="Color"></div>
+        <button type="button" class="up" title="Move up" aria-label="Move up">▲</button>
+        <button type="button" class="down" title="Move down" aria-label="Move down">▼</button>
+        <button type="button" class="remove" title="Remove" aria-label="Remove">✕</button>
+      </div>
+      <div class="preview"></div>
+      <div class="error"></div>
+    </li>
+  </template>
+
+  <script src="options.js"></script>
+</body>
+</html>
