@@ -27,7 +27,10 @@
   // responses have already arrived, so it asks for a dump with MSG_HELLO.
   const buffer = new Map();
 
-  const API_RE = /^https:\/\/(?:[\w-]+\.)?x\.com\/(?:i\/api\/)?graphql\//;
+  // Any x.com / api.x.com request: GraphQL today, but X also loads post data
+  // through other endpoints. The MEDIA_HINT text check keeps this cheap.
+  const API_RE = /^https:\/\/(?:[\w-]+\.)?x\.com\//;
+  const SKIP_CT = /event-stream|image\/|video\/|audio\/|font|octet-stream|mpegurl/i;
   const THUMB_RE = /(?:ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\/([A-Za-z0-9_-]+)/;
   const PHOTO_RE = /pbs\.twimg\.com\/media\/([A-Za-z0-9_-]+)/;
 
@@ -77,11 +80,15 @@
   }
 
   /*
-   * Generic walker: any object carrying `extended_entities.media[]` (tweet
-   * legacy objects) or `legacy.extended_entities.media[]` (tweet results) is a
-   * post. The tweet id comes from `legacy.id_str` / `rest_id` / `id_str`, the
+   * Generic walker: any object carrying a media list is a post. Known shapes:
+   *   - `media_entities2[]` / `media_entities[]` on a tweet result (2026 schema)
+   *   - `legacy.extended_entities.media[]` on a tweet result (older schema)
+   *   - `extended_entities.media[]` on a tweet legacy object
+   * The tweet id comes from `legacy.id_str` / `rest_id` / `id_str`, the
    * author from the nearest `core` / `user` subtree's `screen_name`.
    */
+  const firstArray = (...xs) => xs.find((x) => Array.isArray(x) && x.length) || null;
+
   function walk(node, depth, out) {
     if (!node || typeof node !== 'object' || depth > 80) return;
     if (Array.isArray(node)) {
@@ -89,9 +96,12 @@
       return;
     }
     const legacy = node.legacy && typeof node.legacy === 'object' ? node.legacy : null;
-    const direct = node.extended_entities && node.extended_entities.media;
-    const viaLegacy = legacy && legacy.extended_entities && legacy.extended_entities.media;
-    const media = Array.isArray(viaLegacy) ? viaLegacy : Array.isArray(direct) ? direct : null;
+    const media = firstArray(
+      node.media_entities2,
+      node.media_entities,
+      legacy && legacy.extended_entities && legacy.extended_entities.media,
+      node.extended_entities && node.extended_entities.media
+    );
     if (media) {
       const tweetId = (legacy && legacy.id_str) || node.rest_id || node.id_str || '';
       const handle = findScreenName(node.core) || findScreenName(node.user);
@@ -122,6 +132,79 @@
     } catch { /* never throw into the page */ }
   }
 
+  // Cheap pre-filter so we only parse text that can contain media.
+  const MEDIA_HINT = /video_info|media_url_https/;
+
+  /*
+   * Decode the body of a JS double-quoted string literal. JSON.parse handles
+   * most escapes; JS-only ones (\xHH, \u{...}, \', \0, \v, line continuation)
+   * are rewritten first.
+   */
+  function decodeJsString(body) {
+    const fixed = body.replace(/\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]+)\}|(\r\n|[\s\S]))/g, (m, hex, cp, c) => {
+      if (hex) return '\\u00' + hex;
+      if (cp) return JSON.stringify(String.fromCodePoint(parseInt(cp, 16))).slice(1, -1);
+      if (c === "'") return "'";
+      if (c === '0') return '\\u0000';
+      if (c === 'v') return '\\u000b';
+      if (c === '\n' || c === '\r' || c === '\r\n' || c === ' ' || c === ' ') return '';
+      return m;
+    });
+    return JSON.parse('"' + fixed + '"');
+  }
+
+  /*
+   * Find media in arbitrary text: a JSON document, newline-delimited JSON, or
+   * JavaScript (X's server-rendered pages embed the GraphQL response as a JSON
+   * string inside a serialized script — `value:"{\"data\":...}"`).
+   */
+  function scanText(text) {
+    try {
+      if (typeof text !== 'string' || !MEDIA_HINT.test(text)) return;
+      const t = text.trim();
+      if (t[0] === '{' || t[0] === '[') {
+        try { handleJson(JSON.parse(t)); return; } catch { /* not plain JSON */ }
+      }
+      // String literals whose content is a JSON object/array.
+      const LIT = /"(\{(?:[^"\\]|\\[\s\S])*\}|\[(?:[^"\\]|\\[\s\S])*\])"/g;
+      let m;
+      while ((m = LIT.exec(text))) {
+        if (!MEDIA_HINT.test(m[1])) continue;
+        try { handleJson(JSON.parse(decodeJsString(m[1]))); } catch { /* ignore */ }
+      }
+      // Newline-delimited JSON.
+      if (t.includes('\n')) {
+        for (const line of t.split('\n')) {
+          const l = line.trim();
+          if ((l[0] === '{' || l[0] === '[') && MEDIA_HINT.test(l)) {
+            try { handleJson(JSON.parse(l)); } catch { /* ignore */ }
+          }
+        }
+      }
+    } catch { /* never throw into the page */ }
+  }
+
+  // --- server-rendered data in inline <script> tags ------------------------
+  // X streams the first page's data into inline scripts that remove
+  // themselves after running; the observer still gets the node and its text.
+  try {
+    const seen = new WeakSet();
+    const scanScript = (s) => {
+      if (seen.has(s) || s.src) return;
+      seen.add(s);
+      const text = s.textContent;
+      if (text && text.length > 200) scanText(text);
+    };
+    new MutationObserver((muts) => {
+      try {
+        for (const mu of muts) for (const n of mu.addedNodes) if (n.nodeName === 'SCRIPT') scanScript(n);
+      } catch { /* ignore */ }
+    }).observe(document, { childList: true, subtree: true });
+    const sweep = () => { try { for (const s of document.scripts) scanScript(s); } catch { /* ignore */ } };
+    sweep();
+    document.addEventListener('DOMContentLoaded', sweep, { once: true });
+  } catch { /* ignore */ }
+
   // --- fetch ---------------------------------------------------------------
   try {
     const origFetch = window.fetch;
@@ -136,7 +219,7 @@
             p.then((res) => {
               try {
                 const ct = res.headers.get('content-type') || '';
-                if (res.ok && ct.includes('json')) res.clone().json().then(handleJson, () => {});
+                if (res.ok && !SKIP_CT.test(ct)) res.clone().text().then(scanText, () => {});
               } catch { /* ignore */ }
             }, () => {});
           }
@@ -162,10 +245,7 @@
             this.addEventListener('load', () => {
               try {
                 if (this.responseType === 'json') handleJson(this.response);
-                else if (this.responseType === '' || this.responseType === 'text') {
-                  const text = this.responseText;
-                  if (text && (text[0] === '{' || text[0] === '[')) handleJson(JSON.parse(text));
-                }
+                else if (this.responseType === '' || this.responseType === 'text') scanText(this.responseText);
               } catch { /* ignore */ }
             });
           }

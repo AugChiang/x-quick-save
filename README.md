@@ -66,7 +66,7 @@ Caveats:
 
 ## Video interception caveat
 
-The page only shows videos as `blob:` URLs. `page-hook.js` runs in the page's MAIN world and watches (without changing) the JSON responses from X's internal GraphQL API. It records the best MP4 variant for every video and GIF it sees. As a result:
+The page only shows videos as `blob:` URLs. `page-hook.js` runs in the page's MAIN world and watches (without changing) the JSON responses from X's internal GraphQL API. It records the best MP4 variant for every video and GIF it sees. It also reads the post data X builds into the page itself: on a fresh load or reload, X puts the data in inline `<script>` tags and doesn't request it from the API. Media is found under `media_entities2` (current format) or `extended_entities.media` (older format). As a result:
 
 - A video can only be saved after X has loaded its post data. This normally happens as soon as the post appears in the timeline. If you get "Video not ready — scroll it into view or open the post, then try again", do what it says.
 - **This depends on X's private API and may break when X changes it.** The JSON walker searches generically for `extended_entities.media[]` and doesn't hard-code paths, so it should hold up reasonably well. `page-hook.js` is the first file to check if videos stop saving.
