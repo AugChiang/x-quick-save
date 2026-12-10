@@ -81,21 +81,6 @@ The same data is used as a fallback for author, post ID and position. This matte
 - Sensitive-media detection is a heuristic (a blur filter or warning element over the media). Blurred media is ignored until it is revealed.
 - Touch works through pointer events, but no touch-specific layout tuning was done. If the browser takes over a touch drag (for example to scroll), the menu stays open and the next tap picks a slice; a tap well outside the ring cancels.
 
-## Verification checklist
-
-1. A fresh install opens the settings page. Long-pressing with 0 folders shows the setup toast, and its link opens the settings.
-2. With 1, 3 and 8 folders, the slices are evenly spaced, and the menu stays on screen near every viewport edge.
-3. A short click on an image still opens X's lightbox; a long-press does not.
-4. Drag-and-release saves; releasing in the centre cancels; `Esc` cancels; number keys work.
-5. A saved image is `name=orig` quality with the correct extension (check both a jpg and a png source).
-6. Filenames are `author_tweetId_n.ext`, with the correct `n` in a 4-image grid. Media inside a quoted post and in the photo viewer gets the correct author and ID.
-7. Saving the same image twice shows "Already saved" the second time, and no file is written. After you delete the file on disk, saving works again.
-8. A GIF saves as `.mp4` from `video.twimg.com/tweet_video/`.
-9. A video saves as its highest-bitrate MP4. A video not seen yet shows the "not ready" toast. A long-press doesn't toggle playback.
-10. Everything works on the timeline, a single post, the profile Media tab, search results, and after SPA navigation without a reload.
-11. The light, dim and lights-out themes all render legibly.
-12. No errors appear in the page console or the service-worker console during normal use.
-
 ## Files
 
 | File | Role |
